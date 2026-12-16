@@ -1,0 +1,4 @@
+# Merges to these paths change checks that run on every repo in the org.
+/pqc-crypto-guard/   @supabase/security
+/.github/workflows/  @supabase/security
+/.github/CODEOWNERS  @supabase/security

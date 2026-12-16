@@ -1,0 +1,82 @@
+name: PQC Crypto Guard
+
+# Lives in supabase/.github. Enforce org-wide via a Ruleset ("Require workflows to pass"),
+# or call from a repo with: uses: supabase/.github/.github/workflows/pqc-crypto-guard.yml@<sha>
+# Quiet by design: clean PRs get no comment, label, or summary. Only PRs with a warning/block
+# (or an exemption marker) produce output.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write   # comment + label; degrades gracefully on fork PRs
+
+concurrency:
+  group: pqc-crypto-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR (full history for merge-base diff)
+        uses: actions/checkout@v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Scanner + policy come from the trusted default branch of the (public) org repo, never the PR.
+      # TODO: after the first merge, pin ref to that commit SHA (scanner files do not change when
+      # only the workflow changes) so the ruleset and the scanner cannot drift.
+      # (Actions themselves are locked in .github/workflows/actions.lock; see gh actions-lock.)
+      - name: Checkout scanner + policy
+        uses: actions/checkout@v4.4.0
+        with:
+          repository: supabase/.github
+          ref: main
+          path: .pqc-tools
+          persist-credentials: false
+
+      - name: Scan diff
+        id: scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          SELF: ${{ github.repository == 'supabase/.github' && '--exclude-self' || '' }}
+        run: |
+          python3 -I .pqc-tools/pqc-crypto-guard/scripts/pqc_scan.py \
+            --base "$BASE" --head "$HEAD" \
+            --policy .pqc-tools/pqc-crypto-guard/policy/policy.json \
+            --report "$RUNNER_TEMP/pqc-report.md" $SELF
+
+      - name: Comment and label (only when there is something to say)
+        if: always() && steps.scan.outputs.error != '1'
+        continue-on-error: true   # fork PRs get a read-only token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          BLOCKS: ${{ steps.scan.outputs.blocks }}
+          WARNS: ${{ steps.scan.outputs.warns }}
+        run: |
+          marker='<!-- pqc-crypto-guard -->'
+          # Remove only our own earlier bot comments (paginated)
+          for id in $(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+              --jq ".[] | select(.user.login==\"github-actions[bot]\" and (.body|contains(\"$marker\"))) | .id"); do
+            gh api -X DELETE "repos/$REPO/issues/comments/$id" || true
+          done
+          if [ "${BLOCKS:-0}" -gt 0 ]; then
+            gh label create pqc-crypto-blocked -R "$REPO" --color B60205 \
+              --description "Adds non-PQC cryptography (see PQC Crypto Guard)" 2>/dev/null || true
+            gh pr edit "$PR" -R "$REPO" --add-label pqc-crypto-blocked || true
+          else
+            gh pr edit "$PR" -R "$REPO" --remove-label pqc-crypto-blocked 2>/dev/null || true
+          fi
+          if [ "${BLOCKS:-0}" -gt 0 ] || [ "${WARNS:-0}" -gt 0 ]; then
+            cat "$RUNNER_TEMP/pqc-report.md" >> "$GITHUB_STEP_SUMMARY"
+            gh pr comment "$PR" -R "$REPO" --body-file "$RUNNER_TEMP/pqc-report.md"
+          fi
