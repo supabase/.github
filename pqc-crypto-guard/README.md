@@ -107,4 +107,4 @@ Exit code 0 means clean or warnings only, 1 means blocking findings, 2 means a s
 - Matching is regex-based, so a comment that mentions an algorithm by name can produce a false positive.
 - Dependency manifests are scanned for direct additions (PQC-D01/D02). Lockfiles and transitive dependencies are not, because lockfiles are excluded as too noisy.
 - Exemptions are self-service until Security reviews them.
-- This repo needs branch protection and Security CODEOWNERS on `pqc-crypto-guard/**` and `.github/workflows/**`, because merges here run on every repo. There is no `CODEOWNERS` file yet.
+- `.github/CODEOWNERS` assigns `@supabase/security` to `pqc-crypto-guard/` and `.github/workflows/`, because merges here run on every repo. It only takes effect once branch protection on `main` requires review from code owners. That setting is not part of this change.
