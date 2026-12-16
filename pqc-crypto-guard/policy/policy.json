@@ -1,0 +1,123 @@
+{
+  "_comment": "Source: NSA CSA 'Immediate Actions to Push Toward Post-Quantum' (PP-26-4956, Dec 2026) Appendix Tables I/II. CNSA 2.0 = target (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512, LMS/XMSS for fw signing). CNSA 1.0 (RSA>=3072, DH>=3072, ECDH/ECDSA P-384 only, AES-256, SHA-384) = permitted INTERIM, so it warns, not blocks. To enforce PQC/hybrid-only, change PQC-006 severity to 'block'. Hybrid key agreement per IETF RFC 10024. Guidance is written for NSS; applied here as org standard.",
+  "exempt_marker": "pqc-exempt:",
+  "block_label": "pqc-crypto-blocked",
+  "review_label": "pqc-crypto-review",
+  "exclude_paths": [
+    "(^|/)node_modules/",
+    "^(vendor|third_party)/",
+    "(^|/)\\.github/workflows/actions\\.lock$",
+    "(^|/)(package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock|Cargo\\.lock|go\\.sum|poetry\\.lock|uv\\.lock)$",
+    "\\.(png|jpe?g|gif|svg|pdf|ico|woff2?|wasm|bin|dat|zip|gz|tgz|jar|so|dylib|dll|exe|mp[34]|mov|parquet)$"
+  ],
+  "hybrid_or_pqc_markers": "(x25519_?mlkem|x25519_?kyber|secp256r1_?mlkem|secp384r1_?mlkem|ml[-_ ]?kem|ml[-_ ]?dsa|slh[-_ ]?dsa|\\bkyber|dilithium|sphincs|\\blms\\b|\\bxmss\\b|rfc ?10024|pq/t|liboqs|pqcrypto|post[-_]quantum)",
+  "rules": [
+    {
+      "id": "PQC-001",
+      "severity": "block",
+      "category": "broken-primitive",
+      "pattern": "\\b(md5|sha-?1|rc4|arcfour|3des|triple[-_ ]?des|des-ede3?|blowfish)\\b|aes[-_]?\\d*[-_]?ecb|\\becb\\s+mode\\b|(?<![-_a-z])dsa\\b",
+      "message": "Broken, deprecated, or non-CNSA primitive (incl. DSA).",
+      "recommend": "AES-256-GCM, SHA-384/SHA-512; ML-DSA-87 instead of DSA."
+    },
+    {
+      "id": "PQC-002",
+      "severity": "block",
+      "category": "unapproved-key-exchange",
+      "pattern": "\\b(x25519|x448)\\b|modp[-_]?(768|1024|1536|2048)|diffie[-_ ]?hellman.{0,40}(1024|2048)|ike[-_ ]?group[-_ ]?(22|23|24)\\b",
+      "message": "Key exchange not approved in CNSA 1.0/2.0 and not hybrid (X25519/X448, deprecated DH groups).",
+      "recommend": "Hybrid X25519MLKEM768 / SecP384r1MLKEM1024 per RFC 10024, or ML-KEM-1024. Interim: ECDH P-384 or DH >=3072.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-003",
+      "severity": "block",
+      "category": "unapproved-signature-or-curve",
+      "pattern": "\\b(ed25519|ed448|eddsa|curve25519|cv25519|secp256k1|brainpool\\w*|bls12[-_]?381|bn254|alt_bn128)\\b|pairing[-_ ]based",
+      "message": "Signature/curve not approved (EdDSA, pairing-based, non-NIST curves).",
+      "recommend": "ML-DSA-87 (LMS/XMSS for firmware/software signing). Interim: ECDSA P-384.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-008",
+      "severity": "block",
+      "category": "p256",
+      "pattern": "\\b(ES256|secp256r1|prime256v1|nistp256)\\b|\\bP-256\\b",
+      "allow_path": "(?i)(webauthn|passkey|fido2?)",
+      "allow_line": "(?i)(webauthn|passkey|fido2?|publickeycredential|credentials\\.(create|get))",
+      "message": "P-256 is not approved (CNSA 1.0 allows P-384 only) and 256-bit curves are the likely weak point. WebAuthn/passkey use is exempt (credential strength rests on the authenticator, per Filippo Valsorda, Dec 2026).",
+      "recommend": "ML-DSA-87, or ECDSA P-384 (ES384) as interim. For JWTs prefer ES384; for WebAuthn keep ES256 alongside any PQ option.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-004",
+      "severity": "block",
+      "category": "rsa-below-3072",
+      "pattern": "rsa[-_ ]?(512|1024|2048)\\b|modulusLength['\"]?\\s*[:=]\\s*(512|1024|2048)\\b|rsa_keygen_bits\\W{0,5}(512|1024|2048)\\b|genrsa\\b.*\\b(1024|2048)\\b|(ssh-keygen|openssl).*-b\\s*(1024|2048)\\b|generate_private_key\\(.*key_size\\s*=\\s*(1024|2048)",
+      "message": "RSA below 3072 bits (2K only tolerated for documented legacy support).",
+      "recommend": "ML-KEM-1024 / ML-DSA-87. Interim: RSA >= 3072 (CNSA 1.0)."
+    },
+    {
+      "id": "PQC-005",
+      "severity": "block",
+      "category": "legacy-tls",
+      "pattern": "\\bsslv?[23]\\b|tls[-_ ]?v?1[._]?[01]\\b",
+      "message": "SSLv2/3 or TLS 1.0/1.1.",
+      "recommend": "TLS 1.3 with PQC/hybrid key exchange (RFC 10024)."
+    },
+    {
+      "id": "PQC-006",
+      "severity": "warn",
+      "category": "classical-interim",
+      "pattern": "\\b(rsa|ecdh|ecdsa|ecdhe|dhe?|ES384|ES512|RS(256|384|512)|PS(256|384|512)|secp384r1|secp521r1|nistp(384|521)|P-(384|521))\\b|createECDH|generateKeyPair(Sync)?\\(\\s*['\"](rsa|ec|dh)['\"]",
+      "message": "Classical asymmetric crypto: CNSA 1.0 interim only, quantum-vulnerable, not hybrid.",
+      "recommend": "Plan ML-KEM-1024 / ML-DSA-87 or a hybrid. If staying classical: RSA/DH >= 3072, ECC P-384 only.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-007",
+      "severity": "warn",
+      "category": "tls12",
+      "pattern": "tls[-_ ]?v?1[._]?2\\b",
+      "message": "TLS 1.2 is only acceptable where TLS 1.3 is not possible.",
+      "recommend": "TLS 1.3 with hybrid/PQC key exchange."
+    },
+    {
+      "id": "PQC-011",
+      "severity": "warn",
+      "category": "pgp-gpg",
+      "pattern": "-----BEGIN PGP [A-Z ]+-----|\\b(gpg2?|gnupg|openpgp)\\b|(?<!-----END )\\bpgp\\b|pgp_(sym|pub)_(en|de)crypt",
+      "message": "PGP/GPG-encrypted data or tooling: OpenPGP keys are classical (RSA/ECC), quantum-vulnerable, and GnuPG has no ML-KEM yet. Ed25519/cv25519 keys are also flagged by PQC-003.",
+      "recommend": "Use ECC P-521 (or RSA >= 3072) keys for now and plan a rotation to an ML-KEM hybrid once GnuPG ships it. Legacy gpg 2.2 hosts: document with pqc-exempt.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-D01",
+      "severity": "block",
+      "category": "dependency-unapproved-crypto",
+      "only_path": "(^|/)(package\\.json|requirements[^/]*\\.(txt|in)|constraints[^/]*\\.txt|pyproject\\.toml|Pipfile|setup\\.(py|cfg)|go\\.mod|Cargo\\.toml|Gemfile|[^/]*\\.gemspec|pom\\.xml|build\\.gradle(\\.kts)?|composer\\.json|mix\\.exs|deno\\.jsonc?|import_map\\.json|[^/]*\\.csproj|Package\\.swift)$",
+      "pattern": "(?<![\\w.@/-])(@noble/(ed25519|secp256k1|bls12-381)|tweetnacl(-util)?|pynacl|libsodium(-wrappers(-sumo)?)?|sodium-native|sodiumoxide|ed25519(-dalek|-compact|-donna)?|curve25519-dalek|x25519-dalek|ed448-goldilocks|secp256k1|py_ecc|blst|pycrypto|md5|js-md5|blueimp-md5|js-sha1|sha1)(?![\\w-])",
+      "message": "Dependency manifest adds a library for a non-approved primitive (EdDSA/X25519/NaCl, secp256k1, pairing curves, MD5/SHA-1, pycrypto).",
+      "recommend": "Use a library offering ML-KEM-1024 / ML-DSA-87 (e.g. liboqs, a vetted ML-KEM/ML-DSA package) or a NIST P-384 / AES-256-GCM library as interim.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-D02",
+      "severity": "warn",
+      "category": "dependency-classical-crypto",
+      "only_path": "(^|/)(package\\.json|requirements[^/]*\\.(txt|in)|constraints[^/]*\\.txt|pyproject\\.toml|Pipfile|setup\\.(py|cfg)|go\\.mod|Cargo\\.toml|Gemfile|[^/]*\\.gemspec|pom\\.xml|build\\.gradle(\\.kts)?|composer\\.json|mix\\.exs|deno\\.jsonc?|import_map\\.json|[^/]*\\.csproj|Package\\.swift)$",
+      "pattern": "(?<![\\w.@/-])(cryptography|pycryptodomex?|pyopenssl|python-jose|pyjwt|jsonwebtoken|jose|node-forge|elliptic|ecdsa|crypto-js|pgpy|kbpgp|bcprov-[\\w-]+|golang\\.org/x/crypto|openssl)(?![\\w-])",
+      "message": "Dependency manifest adds a general-purpose classical crypto library. Review which algorithms it is used for.",
+      "recommend": "Prefer hybrid/PQC-capable libraries; keep to RSA/DH >= 3072, ECC P-384, AES-256-GCM, SHA-384/512 where classical is unavoidable.",
+      "hybrid_suppresses": true
+    },
+    {
+      "id": "PQC-010",
+      "severity": "warn",
+      "category": "symmetric-strength",
+      "pattern": "\\baes[-_]?(128|192)\\b|\\bsha-?(256|224)\\b|hmac[-_]?sha-?256",
+      "message": "Below CNSA strength (AES-256, SHA-384/512).",
+      "recommend": "AES-256 and SHA-384/SHA-512 (LMS SHA-256/192 is the exception for fw signing)."
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+name: PQC Crypto Guard Tests
+
+# Runs the scanner's own unit and end-to-end tests when the guard or a workflow changes.
+on:
+  pull_request:
+    paths:
+      - "pqc-crypto-guard/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run scanner tests
+        run: python3 -W error -m unittest discover -s pqc-crypto-guard/tests -v
+
+  lockfile:
+    # Fails if .github/workflows/actions.lock is stale. Never edit the lockfile by hand:
+    # run `gh actions-lock` locally and commit the result.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - name: Verify workflow dependency lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          # Scoped to the guard's workflows: other workflows in this repo are not onboarded.
+          gh actions-lock --verify \
+            .github/workflows/pqc-crypto-guard.yml \
+            .github/workflows/pqc-crypto-guard-tests.yml
